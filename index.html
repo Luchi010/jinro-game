@@ -76,6 +76,18 @@ input::placeholder{letter-spacing:0;text-transform:none;opacity:.5}
 #cheat button.sel{background:#2d4a66;border-color:#9fd3ff}
 #cheat .sw{display:flex;align-items:center;justify-content:space-between;margin:4px 0;gap:8px}
 #cheat .sw button{min-width:64px}
+#shareBox{position:fixed;z-index:30;inset:0;background:rgba(5,4,12,.9);display:flex;align-items:center;justify-content:center;padding:16px}
+#shareBox[hidden]{display:none}
+#shareCard{width:min(680px,100%);max-height:90dvh;overflow:auto;touch-action:pan-y;background:#171326;border:1px solid var(--gold);border-radius:16px;padding:16px;box-shadow:0 18px 60px #000c;font-family:sans-serif}
+#shareCard h2{margin:0 0 6px;color:var(--gold);font-family:inherit}
+#shareCard p{margin:6px 0 12px;font-size:13px;opacity:.8;line-height:1.5}
+#sharedText{display:block;width:100%;height:32vh;min-height:170px;resize:vertical;letter-spacing:0;text-transform:none;font:15px/1.5 ui-monospace,monospace;background:#0d0b15;color:var(--ink);border:1px solid #706044;border-radius:10px;padding:12px;touch-action:pan-y}
+#shareActions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px}
+#shareActions button,#shareFiles a{border:1px solid var(--gold);border-radius:9px;background:transparent;color:var(--ink);padding:9px 12px;text-decoration:none;font:inherit;cursor:pointer}
+#shareFiles{display:flex;flex-direction:column;gap:7px;margin-top:12px}
+#shareFiles a{display:flex;justify-content:space-between;gap:10px;overflow-wrap:anywhere}
+#shareStatus{font-size:13px;opacity:.8;min-height:1.3em}
+@media(max-width:480px){#shareCard{padding:12px}#sharedText{height:28vh}}
 </style>
 <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
 <script>window.Peer||document.write('<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.2/dist/peerjs.min.js"><\/script>')</script>
@@ -84,7 +96,7 @@ input::placeholder{letter-spacing:0;text-transform:none;opacity:.5}
 <div id="stage"></div>
 <main id="home">
   <h1>人狼ゲーム</h1>
-  <div id="version">ver. 1.5.0</div>
+  <div id="version">ver. 1.6.0</div>
   <div class="actions">
     <input id="nameIn" maxlength="8" placeholder="プレイヤー名" autocomplete="off">
     <button class="big" id="bCreate">部屋を作る</button>
@@ -111,11 +123,12 @@ input::placeholder{letter-spacing:0;text-transform:none;opacity:.5}
 <div id="cheat" hidden></div>
 <div id="toast" hidden></div>
 <div id="death" hidden>死亡した<small>あなたは脱落しました</small></div>
-<div id="hud" hidden><button id="rid" title="タップでコピー"></button><span id="cnt"></span><button id="npcBtn" hidden>NPC OFF</button><button id="roleBtn" hidden>役職</button><button id="cheatBtn" hidden>☰</button><button id="leave">退出</button></div>
+<div id="hud" hidden><button id="rid" title="タップでコピー"></button><span id="cnt"></span><button id="npcBtn" hidden>NPC OFF</button><button id="roleBtn" hidden>役職</button><button id="shareBtn">共有</button><button id="cheatBtn" hidden>☰</button><button id="leave">退出</button></div>
 <div id="phase" hidden><span id="phaseTxt"></span> <b id="timer"></b></div>
 <div id="chat" hidden><div id="act" hidden></div><div id="log"></div><div id="chatRow"><input id="chatIn" maxlength="60" placeholder="発言（昼の話し合い）" autocomplete="off"><button class="go" id="chatSend">送信</button><button class="go" id="dayPass" hidden>昼をパス</button></div></div>
 <div id="role" class="ov" hidden><div class="rcard"><small>あなたにしか見えません</small><b id="roleName"></b><p id="roleInfo"></p><small>タップで閉じる</small></div></div>
 <div id="result" class="ov" hidden><div class="rcard"><b id="resTitle"></b><p id="resList"></p><small>タップで閉じる</small></div></div>
+<div id="shareBox" hidden><section id="shareCard" role="dialog" aria-modal="true" aria-labelledby="shareTitle"><h2 id="shareTitle">部屋の共有スペース</h2><p>メモは部屋の全員に同期されます。HTMLなどのファイルも同じPeerJS接続で共有できます（1ファイル最大1MB）。部屋のホストが退出すると共有も終了します。</p><textarea id="sharedText" maxlength="50000" placeholder="共有メモを書く…"></textarea><div id="shareActions"><label class="go" for="shareFile" style="display:inline-flex;align-items:center;height:40px;padding:0 14px;border-radius:10px;cursor:pointer">ファイルを送る</label><input id="shareFile" type="file" hidden><button id="shareClose" class="go">閉じる</button><span id="shareStatus" aria-live="polite"></span></div><div id="shareFiles"></div></section></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 // 人型キャラクターと椅子。番号ごとに髪型・肌・服・アクセサリの組み合わせが決まる
@@ -279,7 +292,7 @@ function openClient(id,me,onMsg){
 class Room{
   constructor(){
     this.me=Math.random().toString(36).slice(2,8);this.name='';this.state=null;this.host=false;this.joined=false;this.game=null;this.online=false;
-    this.onState=this.onPriv=this.onChat=this.onHostLeft=this.onLook=this.onPos=this.onFx=()=>{};
+    this.onState=this.onPriv=this.onChat=this.onHostLeft=this.onLook=this.onPos=this.onFx=this.onBoard=this.onFile=()=>{};this.fileRx=new Map();
     this.cx={ch:new Set(),inv:new Set(),vm:{}};this.npcSeq=0;this.npcOn=false;   // チート状態（hostだけが持つ）
     addEventListener('beforeunload',()=>this.leave());
   }
@@ -292,7 +305,7 @@ class Room{
     }
     if(!this.id)throw new Error('部屋IDを発行できませんでした');
     const max=Object.values(cfg).reduce((a,b)=>a+b,0);
-    this.state={id:this.id,max,cfg,started:false,players:[{id:this.me,name}]};
+    this.state={id:this.id,max,cfg,started:false,board:"",players:[{id:this.me,name}]};
     // オフライン時は空席をNPCで埋める（人が参加するとNPCと入れ替わる）。オンラインでは「NPC」ボタンで切り替え
     if(!this.online)this.fillNpc(true);
   }
@@ -323,6 +336,10 @@ class Room{
         if(!s.started){s.players=s.players.filter(p=>p.id!==m.from);if(this.npcOn)this.fillNpc(true);}
         else{const p=s.players.find(x=>x.id===m.from);if(!p||p.alive===false)return;p.alive=false;if(this.game){this.game.onLeave(p.id);return;}}
         this._pub();
+      }else if(m.t==='board'&&s.players.some(p=>p.id===m.from)&&typeof m.text==='string'){
+        s.board=m.text.slice(0,50000);this.onBoard(s.board);this.t.broadcast({t:'board',text:s.board});
+      }else if((m.t==='file-meta'||m.t==='file-chunk')&&s.players.some(p=>p.id===m.from)){
+        this._receiveFile(m);this.t.broadcast(m);
       }else if(m.t==='act'&&this.game)this.game.act(m);
       else if(m.t==='chat'){this.onChat(m);this.t.broadcast(m);}   // 発言は全員に中継
       else if(m.t==='look'){this.onLook(m);this.t.broadcast(m);}else if(m.t==='pos'){this.onPos(m);this.t.broadcast(m);}else if(m.t==='cx')this._cheat(m);   // 視線・位置も全員に中継
@@ -333,12 +350,31 @@ class Room{
     else if(m.t==='look')this.onLook(m);
     else if(m.t==='pos')this.onPos(m);
     else if(m.t==='fx')this.onFx(m);
+    else if(m.t==='board'){if(typeof m.text==='string')this.onBoard(m.text.slice(0,50000));}
+    else if(m.t==='file-meta'||m.t==='file-chunk')this._receiveFile(m);
     else if(m.t==='priv'){if(m.to===this.me)this.onPriv(m);}
     else if(m.t==='state'){
       this.state=m.s;
       if(!this.joined&&m.s.players.some(p=>p.id===this.me)){this.joined=true;this._ok(m.s);}
       if(this.joined)this.onState(m.s);
     }
+  }
+  _receiveFile(m){
+    if(m.t==='file-meta'){
+      if(!m.id||!Number.isInteger(m.parts)||m.parts<1||m.parts>160||!Number.isInteger(m.size)||m.size<0||m.size>1048576)return;
+      this.fileRx.set(m.id,{name:String(m.name||'shared-file').replace(/[\\/\0-\x1f]/g,'_').slice(0,120),mime:String(m.mime||'application/octet-stream').slice(0,100),size:m.size,parts:m.parts,chunks:new Array(m.parts),received:0});
+      return;
+    }
+    const f=this.fileRx.get(m.id);if(!f||!Number.isInteger(m.i)||m.i<0||m.i>=f.parts||typeof m.data!=='string'||m.data.length>10000)return;
+    if(f.chunks[m.i]===undefined){f.chunks[m.i]=m.data;f.received++;}
+    if(f.received===f.parts){this.fileRx.delete(m.id);this.onFile({name:f.name,mime:f.mime,size:f.size,data:f.chunks.join('')});}
+  }
+  sendBoard(text){if(typeof text!=='string')return;const m={t:'board',from:this.me,text:text.slice(0,50000)};if(this.host){this.state.board=m.text;this.onBoard(m.text);this.t.broadcast(m);}else this.t.toHost(m);}
+  sendFile(meta,data){
+    const total=Math.max(1,Math.ceil(data.length/9000)),id=Math.random().toString(36).slice(2)+Date.now().toString(36);
+    const send=m=>{if(this.host){m.from=this.me;this._receiveFile(m);this.t.broadcast(m);}else{m.from=this.me;this.t.toHost(m);}};
+    send({t:'file-meta',id,name:meta.name,mime:meta.mime,size:meta.size,parts:total});
+    for(let i=0;i<total;i++)send({t:'file-chunk',id,i,data:data.slice(i*9000,(i+1)*9000)});
   }
   _pub(){this.t.broadcast({t:'state',s:this.state});this.onState(this.state);}
   // NPCで空席を埋める／全員外す（開始前のみ）
@@ -921,10 +957,29 @@ function enter(){
   buildTable(room.state.max);room.onState=onState;room.onPriv=onPriv;room.onPos=onPos;room.onFx=onFx;$('cheatBtn').hidden=!cheater;
   room.onHostLeft=()=>{alert('ホストが退出したため部屋が閉じられました');location.reload();};
   room.onChat=m=>{addLog(m.name+'：'+m.text,m.from===room.me?'me':'');showSign(state.players.findIndex(p=>p.id===m.from),m.text);};
+  room.onBoard=text=>{if($('sharedText').value!==text)$('sharedText').value=text;};
+  room.onFile=showSharedFile;room.onBoard(room.state.board||'');
   room.onLook=m=>{if(m.from===room.me)return;const i=state.players.findIndex(p=>p.id===m.from);if(chars[i])chars[i].userData.look={yaw:m.y,pitch:m.p};};
   onState(room.state);addLog(room.online?'オンライン(PeerJS)で接続しました':'オフライン動作中（同じブラウザのタブ間のみ・空席はNPCが着席）','sys');
 }
 const getName=()=>$('nameIn').value.trim()||'名無し'+(10+Math.random()*90|0);
+let boardTimer=null;
+function showSharedFile(f){
+  const bytes=Uint8Array.from(atob(f.data),c=>c.charCodeAt(0));const blob=new Blob([bytes],{type:f.mime||'application/octet-stream'}),url=URL.createObjectURL(blob);
+  const a=document.createElement('a');a.href=url;a.download=f.name;a.textContent=f.name+' — '+(f.size<1024?f.size+' B':(f.size/1024).toFixed(1)+' KB')+'（クリックして保存）';
+  const revoke=document.createElement('small');revoke.textContent='受信済み';a.appendChild(revoke);$('shareFiles').prepend(a);setTimeout(()=>URL.revokeObjectURL(url),10*60*1000);
+}
+$('shareBtn').onclick=()=>{$('shareBox').hidden=false;$('sharedText').focus();};
+$('shareClose').onclick=()=>{$('shareBox').hidden=true;};
+$('shareBox').addEventListener('click',e=>{if(e.target===$('shareBox'))$('shareBox').hidden=true;});
+$('sharedText').addEventListener('input',()=>{clearTimeout(boardTimer);boardTimer=setTimeout(()=>room&&room.sendBoard($('sharedText').value),250);});
+$('shareFile').addEventListener('change',e=>{
+  const f=e.target.files&&e.target.files[0];e.target.value='';if(!f)return;
+  if(f.size>1048576){$('shareStatus').textContent='1ファイルは1MB以下にしてください。';return;}
+  const r=new FileReader();$('shareStatus').textContent='送信中…';
+  r.onload=()=>{const data=String(r.result).split(',')[1]||'';try{room.sendFile({name:f.name,mime:f.type||'application/octet-stream',size:f.size},data);$('shareStatus').textContent='送信しました。全員の一覧に表示されます。';}catch(_){$('shareStatus').textContent='送信できませんでした。接続を確認してください。';}};
+  r.onerror=()=>{$('shareStatus').textContent='ファイルを読み込めませんでした。';};r.readAsDataURL(f);
+});
 function sendChat(){
   const v=$('chatIn').value.trim();if(!v)return;
   if(state&&state.started){const me=state.players[mySeat];if((state.phase!=='day'&&state.phase!=='vote')||!me||!me.alive)return addLog('今は発言できません（昼の話し合い中と投票中のみ）','sys');}
